@@ -1,13 +1,15 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { LoadingSpinner } from '../../components/LoadingSpinner';
 import { uploadResume } from '../../lib/api';
+import type { ResumeUploadResponse } from '../../types';
 
 export default function ResumeUploadPage() {
   const [file, setFile] = useState<File | null>(null);
-  const [result, setResult] = useState<string | null>(null);
+  const [uploaded, setUploaded] = useState<ResumeUploadResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -20,18 +22,25 @@ export default function ResumeUploadPage() {
     }
 
     setError(null);
-    setResult(null);
+    setUploaded(null);
     setIsLoading(true);
 
     try {
       const data = await uploadResume(file);
-      setResult(`Uploaded ${data.filename}. Resume ID: ${data.resume_id}`);
+      setUploaded(data);
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('lastResumeId', String(data.resume_id));
+      }
     } catch (err) {
       setError((err as Error).message || 'Resume upload failed.');
     } finally {
       setIsLoading(false);
     }
   };
+
+  const skills = Array.isArray(uploaded?.parsed_data?.skills)
+    ? (uploaded.parsed_data.skills as string[])
+    : [];
 
   return (
     <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
@@ -41,7 +50,24 @@ export default function ResumeUploadPage() {
 
         <form onSubmit={handleSubmit} className="mt-8 space-y-6">
           {error && <ErrorBanner message={error} />}
-          {result && <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">{result}</div>}
+          {uploaded && (
+            <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-900">
+              <p className="font-semibold">
+                Uploaded {uploaded.filename}. Resume ID: {uploaded.resume_id}
+              </p>
+              {skills.length > 0 && (
+                <p className="mt-2 text-sm">Detected skills: {skills.join(', ')}</p>
+              )}
+              <div className="mt-4">
+                <Link
+                  href={`/resume-match-results?resumeId=${uploaded.resume_id}`}
+                  className="inline-flex rounded-full bg-emerald-900 px-5 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700"
+                >
+                  Match Against Jobs
+                </Link>
+              </div>
+            </div>
+          )}
 
           <label className="block rounded-3xl border border-slate-200 bg-slate-50 p-5">
             <span className="text-sm font-medium text-slate-700">Select resume</span>

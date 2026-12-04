@@ -5,17 +5,24 @@ from collections import defaultdict
 from io import BytesIO
 from typing import Any
 
-import fitz
 import pdfplumber
+import pymupdf
 from docx import Document
 from fastapi import HTTPException, UploadFile
 
 from backend.config import settings
+from backend.utils.skill_extractor import (
+    extract_education_from_text,
+    extract_experience_from_text,
+    extract_skills_from_text,
+)
 
 _ALLOWED_EXTENSIONS = {".pdf", ".docx"}
 _ALLOWED_CONTENT_TYPES = {
     "application/pdf",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/octet-stream",
+    "",
 }
 
 
@@ -27,9 +34,10 @@ class ResumeParser:
 
     async def parse(self, resume_file: UploadFile) -> dict[str, Any]:
         raw_bytes = await resume_file.read()
-        self._validate_upload(resume_file, raw_bytes)
+        filename = resume_file.filename or ""
+        self._validate_upload(resume_file, raw_bytes, filename)
 
-        text = self._extract_text(raw_bytes, resume_file.filename)
+        text = self._extract_text(raw_bytes, filename)
         if not text.strip():
             raise HTTPException(status_code=422, detail="Unable to extract text from resume")
 
@@ -37,33 +45,45 @@ class ResumeParser:
         parsed["raw_text"] = text
         return parsed
 
-    def _validate_upload(self, resume_file: UploadFile, raw_bytes: bytes) -> None:
-        if resume_file.content_type not in _ALLOWED_CONTENT_TYPES:
-            raise HTTPException(status_code=415, detail="Unsupported file type")
-
-        extension = self._file_extension(resume_file.filename)
+    def _validate_upload(self, resume_file: UploadFile, raw_bytes: bytes, filename: str) -> None:
+        extension = self._file_extension(filename)
         if extension not in _ALLOWED_EXTENSIONS:
             raise HTTPException(status_code=415, detail="Unsupported file type")
+
+        content_type = (resume_file.content_type or "").split(";")[0].strip().lower()
+        if content_type not in _ALLOWED_CONTENT_TYPES:
+            raise HTTPException(status_code=415, detail="Unsupported file type")
+
+        if not raw_bytes:
+            raise HTTPException(status_code=422, detail="Uploaded resume file is empty")
 
         if len(raw_bytes) > self.max_file_size:
             raise HTTPException(status_code=413, detail="Resume file is too large")
 
     @staticmethod
     def _file_extension(filename: str) -> str:
-        return f".{filename.rsplit('.', 1)[-1].lower()}" if '.' in filename else ""
+        return f".{filename.rsplit('.', 1)[-1].lower()}" if "." in filename else ""
 
     def _extract_text(self, raw_bytes: bytes, filename: str) -> str:
         extension = self._file_extension(filename)
-        if extension == ".pdf":
-            return self._extract_pdf_text(raw_bytes)
-        if extension == ".docx":
-            return self._extract_docx_text(raw_bytes)
+        try:
+            if extension == ".pdf":
+                return self._extract_pdf_text(raw_bytes)
+            if extension == ".docx":
+                return self._extract_docx_text(raw_bytes)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"Unable to parse resume file: {exc}") from exc
         raise HTTPException(status_code=415, detail="Unsupported resume format")
 
     def _extract_pdf_text(self, raw_bytes: bytes) -> str:
-        text = self._extract_pdfplumber_text(raw_bytes)
-        if text.strip():
-            return text
+        try:
+            text = self._extract_pdfplumber_text(raw_bytes)
+            if text.strip():
+                return text
+        except Exception:
+            pass
         return self._extract_pymupdf_text(raw_bytes)
 
     def _extract_pdfplumber_text(self, raw_bytes: bytes) -> str:
@@ -72,8 +92,8 @@ class ResumeParser:
         return "\n".join(pages)
 
     def _extract_pymupdf_text(self, raw_bytes: bytes) -> str:
-        document = fitz.open(stream=raw_bytes, filetype="pdf")
-        pages = [page.get_text() for page in document]
+        with pymupdf.open(stream=raw_bytes, filetype="pdf") as document:
+            pages = [page.get_text() for page in document]
         return "\n".join(pages)
 
     def _extract_docx_text(self, raw_bytes: bytes) -> str:
@@ -85,11 +105,23 @@ class ResumeParser:
         lines = [line.strip() for line in text.splitlines() if line.strip()]
         sections = self._split_sections(lines)
 
-        skills = self._parse_list_section(sections.get("skills", []))
+        section_skills = self._parse_list_section(sections.get("skills", []), split_delimiters=True)
+        inferred_skills = extract_skills_from_text(text)
+        skills = self._merge_unique_preserve_case(section_skills, inferred_skills)
+
         education = self._parse_list_section(sections.get("education", []))
-        certifications = self._parse_list_section(sections.get("certifications", []))
+        if not education:
+            inferred_edu = extract_education_from_text(text)
+            if inferred_edu:
+                education = [inferred_edu]
+
+        certifications = self._parse_list_section(sections.get("certifications", []), split_delimiters=True)
         projects = self._parse_list_section(sections.get("projects", []))
         experience = self._parse_list_section(sections.get("experience", []))
+        if not experience:
+            inferred_exp = extract_experience_from_text(text)
+            if inferred_exp:
+                experience = [inferred_exp]
 
         return {
             "name": self._extract_name(lines),
@@ -104,7 +136,7 @@ class ResumeParser:
 
     def _split_sections(self, lines: list[str]) -> dict[str, list[str]]:
         section_names = {
-            "skills": ["skills", "technical skills", "skillset"],
+            "skills": ["skills", "technical skills", "skillset", "core competencies"],
             "education": ["education", "academic background", "education and training"],
             "certifications": ["certifications", "certificates", "licenses"],
             "projects": ["projects", "selected projects", "professional projects"],
@@ -115,7 +147,7 @@ class ResumeParser:
         current_section = "summary"
 
         for line in lines:
-            normalized = line.lower().rstrip(":")
+            normalized = line.strip().lower().rstrip(":").strip()
             matched = False
             for section, names in section_names.items():
                 if normalized in names:
@@ -125,7 +157,9 @@ class ResumeParser:
                 if ":" in line:
                     prefix, value = line.split(":", 1)
                     if prefix.strip().lower() in names:
-                        sections[section].append(value.strip())
+                        current_section = section
+                        if value.strip():
+                            sections[section].append(value.strip())
                         matched = True
                         break
             if matched:
@@ -134,16 +168,36 @@ class ResumeParser:
 
         return sections
 
-    def _parse_list_section(self, lines: list[str]) -> list[str]:
+    def _parse_list_section(self, lines: list[str], split_delimiters: bool = False) -> list[str]:
         if not lines:
             return []
 
         joined = "\n".join(lines)
-        if "," in joined:
-            items = [item.strip() for item in re.split(r"[,;\n]", joined) if item.strip()]
-            return sorted(set(items), key=str.casefold)
+        if split_delimiters or "," in joined:
+            items = [
+                item.strip(" -*\u2022\t")
+                for item in re.split(r"[,;\n|•]", joined)
+                if item.strip(" -*\u2022\t")
+            ]
+            return self._merge_unique_preserve_case(items)
 
         return [line for line in lines if line]
+
+    @staticmethod
+    def _merge_unique_preserve_case(*lists: list[str]) -> list[str]:
+        seen: set[str] = set()
+        merged: list[str] = []
+        for items in lists:
+            for item in items:
+                cleaned = item.strip()
+                if not cleaned:
+                    continue
+                key = cleaned.casefold()
+                if key in seen:
+                    continue
+                seen.add(key)
+                merged.append(cleaned)
+        return merged
 
     def _extract_email(self, text: str) -> str | None:
         match = re.search(r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}", text)

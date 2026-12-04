@@ -1,6 +1,7 @@
 """Playwright scraper for custom company career pages without public APIs."""
 
 import logging
+from urllib.parse import urljoin
 
 from playwright.async_api import Page
 
@@ -37,22 +38,23 @@ class CareerPageScraper(PlaywrightScraper):
         seen_urls: set[str] = set()
 
         for link in links:
-            href = link.get("href", "").strip()
+            href = (link.get("href") or "").strip()
             title = link.get_text(strip=True)
             if not href or not title:
                 continue
 
-            url = href if href.startswith("http") else page.url.rstrip("/") + "/" + href.lstrip("/")
+            url = urljoin(page.url, href)
             if url in seen_urls:
                 continue
 
             seen_urls.add(url)
             jobs.append(
-                ScrapedJob(
+                self.create_job(
                     title=title,
                     company=self._target.company,
-                    url=url,
+                    apply_link=url,
                     source=self.source_name,
+                    location="Remote",
                 )
             )
 

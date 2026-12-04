@@ -2,8 +2,6 @@
 
 import logging
 
-import httpx
-
 from backend.scraper.base import BaseScraper, ScrapedJob
 from backend.scraper.targets import GreenhouseTarget
 
@@ -31,30 +29,36 @@ class GreenhouseScraper(BaseScraper):
         url = GREENHOUSE_API_URL.format(board_token=self._target.board_token)
         logger.info("Fetching Greenhouse board: %s", self._target.board_token)
 
-        try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                response = await client.get(url, params={"content": "true"})
-                response.raise_for_status()
-                payload = response.json()
-        except httpx.HTTPError as exc:
-            logger.error(
-                "Greenhouse request failed for %s: %s",
-                self._target.board_token,
-                exc,
-            )
-            raise
+        payload = await self.fetch_json(url, params={"content": "true"})
+        if not isinstance(payload, dict):
+            logger.warning("Unexpected Greenhouse payload for %s", self._target.board_token)
+            return []
 
         jobs: list[ScrapedJob] = []
         for item in payload.get("jobs", []):
+            if not isinstance(item, dict):
+                continue
+            title = self.normalize_text(item.get("title"))
+            apply_link = self.normalize_text(item.get("absolute_url"))
+            if not title or not apply_link:
+                continue
+
             location_data = item.get("location") or {}
+            location = self.normalize_text(
+                location_data.get("name") if isinstance(location_data, dict) else None
+            )
+            posted_date = self.normalize_text(
+                item.get("updated_at") or item.get("first_published")
+            )
             jobs.append(
-                ScrapedJob(
-                    title=item.get("title", "").strip(),
+                self.create_job(
+                    title=title,
                     company=self._target.company,
-                    url=item.get("absolute_url", "").strip(),
+                    apply_link=apply_link,
                     source=self.source_name,
-                    location=location_data.get("name"),
-                    description=item.get("content"),
+                    location=location or "Remote",
+                    description=self.normalize_text(item.get("content")),
+                    posted_date=posted_date,
                 )
             )
 

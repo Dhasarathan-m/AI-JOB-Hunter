@@ -1,14 +1,35 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { JobCard } from '../../components/JobCard';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { LoadingSpinner } from '../../components/LoadingSpinner';
 import { useJobs } from '../../hooks/useJobs';
+import { runScrape } from '../../lib/api';
 
 export default function DashboardPage() {
-  const { jobs, isLoading, error } = useJobs();
+  const { jobs, isLoading, error, reload } = useJobs();
   const featuredJobs = useMemo(() => jobs.slice(0, 3), [jobs]);
+  const [isScraping, setIsScraping] = useState(false);
+  const [scrapeMessage, setScrapeMessage] = useState<string | null>(null);
+  const [scrapeError, setScrapeError] = useState<string | null>(null);
+
+  const handleScrape = async () => {
+    setIsScraping(true);
+    setScrapeError(null);
+    setScrapeMessage(null);
+    try {
+      const summary = await runScrape(false);
+      setScrapeMessage(
+        `Scraped ${summary.total_found} jobs (${summary.total_created} new saved, ${summary.total_skipped} skipped).`
+      );
+      await reload();
+    } catch (err) {
+      setScrapeError(err instanceof Error ? err.message : 'Failed to run scraper.');
+    } finally {
+      setIsScraping(false);
+    }
+  };
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
@@ -18,7 +39,25 @@ export default function DashboardPage() {
             <h1 className="text-3xl font-semibold text-slate-900">Dashboard</h1>
             <p className="mt-2 text-slate-600">Track your job search and resume matching progress in one place.</p>
           </div>
+          <button
+            onClick={handleScrape}
+            disabled={isScraping}
+            className="rounded-full bg-slate-900 px-5 py-3 text-sm font-semibold text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {isScraping ? 'Scraping...' : 'Run Job Scraper'}
+          </button>
         </div>
+
+        {scrapeError && (
+          <div className="mt-6">
+            <ErrorBanner message={scrapeError} />
+          </div>
+        )}
+        {scrapeMessage && (
+          <div className="mt-6 rounded-3xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+            {scrapeMessage}
+          </div>
+        )}
 
         <div className="mt-8 grid gap-6 sm:grid-cols-2 xl:grid-cols-4">
           <div className="rounded-3xl border border-slate-200 bg-slate-50 p-6">

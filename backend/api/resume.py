@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.database.session import get_db
@@ -19,14 +19,23 @@ async def upload_resume(
     return result
 
 
+@router.get("/list")
+async def list_resumes(
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    service = ResumeMatchService(db)
+    return {"resumes": await service.list_resumes()}
+
+
 @router.post("/match")
 async def match_resume(
     resume_id: int,
+    refresh: bool = Query(default=False, description="Recompute scores for all jobs."),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     service = ResumeMatchService(db)
     try:
-        return await service.match_resume(resume_id)
+        return await service.match_resume(resume_id, refresh=refresh)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -37,4 +46,8 @@ async def get_resume_matches(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     service = ResumeMatchService(db)
-    return {"resume_id": resume_id, "matches": await service.list_matches(resume_id)}
+    try:
+        matches = await service.list_matches(resume_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"resume_id": resume_id, "matches": matches}

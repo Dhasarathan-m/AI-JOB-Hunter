@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.models.job import Job
+from backend.database.job_repository import JobRecord
 from backend.models.schemas import JobCreate
 
 logger = logging.getLogger(__name__)
@@ -22,23 +22,23 @@ class JobService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def list_jobs(self, skip: int = 0, limit: int = 100) -> list[Job]:
-        """Return paginated jobs ordered by most recently scraped."""
+    async def list_jobs(self, skip: int = 0, limit: int = 100) -> list[JobRecord]:
+        """Return paginated jobs ordered by most recently created."""
         statement = (
-            select(Job)
-            .order_by(Job.scraped_at.desc())
+            select(JobRecord)
+            .order_by(JobRecord.created_at.desc(), JobRecord.id.desc())
             .offset(skip)
             .limit(limit)
         )
         result = await self._session.execute(statement)
         return list(result.scalars().all())
 
-    async def create_job(self, job_data: JobCreate) -> Job:
+    async def create_job(self, job_data: JobCreate) -> JobRecord:
         """Persist a new job listing."""
-        job = Job(
+        job = JobRecord(
             title=job_data.title,
             company=job_data.company,
-            url=str(job_data.url),
+            job_url=str(job_data.url),
             source=job_data.source,
             location=job_data.location,
             description=job_data.description,
@@ -57,7 +57,7 @@ class JobService:
         logger.info("Created job id=%s title=%s", job.id, job.title)
         return job
 
-    async def create_job_if_new(self, job_data: JobCreate) -> Job | None:
+    async def create_job_if_new(self, job_data: JobCreate) -> JobRecord | None:
         """Persist a job only when its URL is not already stored."""
         try:
             return await self.create_job(job_data)

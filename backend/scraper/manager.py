@@ -26,6 +26,14 @@ class ScraperManager:
     async def run(self) -> list[Job]:
         """Execute all enabled scrapers and return combined job results."""
         jobs: list[Job] = []
+        for _scraper, source_jobs, _error in await self.run_with_details():
+            if source_jobs:
+                jobs.extend(source_jobs)
+        return jobs
+
+    async def run_with_details(self) -> list[tuple[BaseScraper, list[Job], str | None]]:
+        """Execute all enabled scrapers and return per-scraper jobs and errors."""
+        results: list[tuple[BaseScraper, list[Job], str | None]] = []
         for scraper in self._scrapers:
             if not getattr(scraper, "enabled", True):
                 logger.info("Skipping disabled scraper: %s", scraper.__class__.__name__)
@@ -35,6 +43,7 @@ class ScraperManager:
                 source_jobs = await scraper.scrape()
             except Exception as exc:
                 logger.exception("Scraper %s failed and will be skipped", scraper.__class__.__name__)
+                results.append((scraper, [], str(exc)))
                 continue
 
             if source_jobs:
@@ -43,11 +52,12 @@ class ScraperManager:
                     scraper.__class__.__name__,
                     len(source_jobs),
                 )
-                jobs.extend(source_jobs)
             else:
                 logger.info("Scraper %s returned no jobs", scraper.__class__.__name__)
 
-        return jobs
+            results.append((scraper, source_jobs or [], None))
+
+        return results
 
     def register(self, scraper: BaseScraper) -> None:
         """Register an additional scraper for future runs."""

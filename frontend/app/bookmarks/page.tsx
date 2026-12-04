@@ -1,14 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { ErrorBanner } from '../../components/ErrorBanner';
 import { JobCard } from '../../components/JobCard';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 import { useJobs } from '../../hooks/useJobs';
 import { LoadingSpinner } from '../../components/LoadingSpinner';
 
 export default function BookmarksPage() {
-  const { jobs, isLoading } = useJobs();
-  const [bookmarked, setBookmarked] = useLocalStorage<string[]>('bookmarkedJobs', []);
+  const { jobs, isLoading, error } = useJobs();
+  const [bookmarked] = useLocalStorage<string[]>('bookmarkedJobs', []);
   const [bookmarkedJobs, setBookmarkedJobs] = useState<typeof jobs>([]);
 
   useEffect(() => {
@@ -24,6 +25,10 @@ export default function BookmarksPage() {
         {isLoading ? (
           <div className="mt-8 flex justify-center py-20">
             <LoadingSpinner />
+          </div>
+        ) : error ? (
+          <div className="mt-8">
+            <ErrorBanner message={error} />
           </div>
         ) : bookmarkedJobs.length === 0 ? (
           <div className="mt-8 rounded-3xl border border-dashed border-slate-300 bg-slate-50 p-10 text-center text-slate-600">

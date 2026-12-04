@@ -3,6 +3,8 @@
 from backend.scraper.base import BaseScraper
 from backend.scraper.career_page import CareerPageScraper
 from backend.scraper.greenhouse import GreenhouseScraper
+from backend.scraper.himalayas import HimalayasScraper
+from backend.scraper.jobicy import JobicyScraper
 from backend.scraper.lever import LeverScraper
 from backend.scraper.placeholders import (
     FounditScraper,
@@ -12,6 +14,7 @@ from backend.scraper.placeholders import (
     WellfoundScraper,
 )
 from backend.scraper.remoteok_scraper import RemoteOkScraper
+from backend.scraper.remotive import RemotiveScraper
 from backend.scraper.rss import RssScraper
 from backend.scraper.targets import (
     CAREER_PAGE_TARGETS,
@@ -30,6 +33,9 @@ def build_scrapers(include_playwright: bool = False) -> list[BaseScraper]:
     scrapers: list[BaseScraper] = []
 
     scrapers.append(RemoteOkScraper())
+    scrapers.append(RemotiveScraper())
+    scrapers.append(JobicyScraper())
+    scrapers.append(HimalayasScraper())
     scrapers.extend(GreenhouseScraper(target) for target in GREENHOUSE_TARGETS)
     scrapers.extend(LeverScraper(target) for target in LEVER_TARGETS)
     scrapers.extend(RssScraper(target) for target in RSS_TARGETS)

@@ -2,8 +2,6 @@
 
 import logging
 
-import httpx
-
 from backend.scraper.base import BaseScraper, ScrapedJob
 from backend.scraper.targets import LeverTarget
 
@@ -25,14 +23,7 @@ class LeverScraper(BaseScraper):
         url = LEVER_API_URL.format(slug=self._target.slug)
         logger.info("Fetching Lever board: %s", self._target.slug)
 
-        try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                response = await client.get(url, params={"mode": "json"})
-                response.raise_for_status()
-                payload = response.json()
-        except httpx.HTTPError as exc:
-            logger.error("Lever request failed for %s: %s", self._target.slug, exc)
-            raise
+        payload = await self.fetch_json(url, params={"mode": "json"})
 
         if not isinstance(payload, list):
             logger.warning("Unexpected Lever response for %s", self._target.slug)
@@ -40,15 +31,25 @@ class LeverScraper(BaseScraper):
 
         jobs: list[ScrapedJob] = []
         for item in payload:
+            if not isinstance(item, dict):
+                continue
+            title = self.normalize_text(item.get("text"))
+            apply_link = self.normalize_text(item.get("hostedUrl") or item.get("applyUrl"))
+            if not title or not apply_link:
+                continue
+
             categories = item.get("categories") or {}
+            location = self.normalize_text(
+                categories.get("location") if isinstance(categories, dict) else None
+            )
             jobs.append(
-                ScrapedJob(
-                    title=item.get("text", "").strip(),
+                self.create_job(
+                    title=title,
                     company=self._target.company,
-                    url=item.get("hostedUrl", "").strip(),
+                    apply_link=apply_link,
                     source=self.source_name,
-                    location=categories.get("location"),
-                    description=item.get("descriptionPlain"),
+                    location=location or "Remote",
+                    description=self.normalize_text(item.get("descriptionPlain") or item.get("description")),
                 )
             )
 

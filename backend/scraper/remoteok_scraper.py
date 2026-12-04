@@ -67,6 +67,16 @@ class RemoteOkScraper(BaseScraper):
             logger.debug("Skipping RemoteOK item without essential fields: %s", item)
             return None
 
+        if apply_link.startswith("/"):
+            apply_link = f"https://remoteok.com{apply_link}"
+
+        raw_tags = item.get("tags")
+        skills = (
+            [str(tag).strip() for tag in raw_tags if str(tag).strip()]
+            if isinstance(raw_tags, list)
+            else None
+        )
+
         return self.create_job(
             title=title,
             company=company,
@@ -76,5 +86,6 @@ class RemoteOkScraper(BaseScraper):
             description=description,
             experience=experience,
             salary=salary,
+            skills=skills or None,
             posted_date=posted_date,
         )

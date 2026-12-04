@@ -36,15 +36,19 @@ class CareerPageTarget:
     job_link_selector: str = "a[href*='jobs'], a[href*='careers']"
 
 
-# Cybersecurity-focused companies using public Greenhouse boards.
+# Tech & cybersecurity companies using verified public Greenhouse boards (many hire in India & Remote).
 # Verify board tokens at: https://boards.greenhouse.io/{token}
 GREENHOUSE_TARGETS: list[GreenhouseTarget] = [
     GreenhouseTarget(board_token="cloudflare", company="Cloudflare"),
     GreenhouseTarget(board_token="datadog", company="Datadog"),
+    GreenhouseTarget(board_token="rubrik", company="Rubrik"),
+    GreenhouseTarget(board_token="zscaler", company="Zscaler"),
 ]
 
+# Verified public Lever boards (India-focused engineering & tech companies).
 LEVER_TARGETS: list[LeverTarget] = [
-    # Add Lever slugs here after verifying at: https://jobs.lever.co/{slug}
+    LeverTarget(slug="cred", company="CRED"),
+    LeverTarget(slug="meesho", company="Meesho"),
 ]
 
 RSS_TARGETS: list[RssTarget] = [

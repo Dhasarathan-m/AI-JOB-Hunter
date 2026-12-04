@@ -32,9 +32,11 @@ htmlcov/
 Thumbs.db
 
 # Project-specific
-resume/
-jobs/
-data/
+/resume/
+/jobs/
+/data/
+/backups/
+/exports/
 *.db
 *.xlsx
 *.log

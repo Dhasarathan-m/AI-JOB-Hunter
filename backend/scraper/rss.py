@@ -38,19 +38,22 @@ class RssScraper(BaseScraper):
 
         jobs: list[ScrapedJob] = []
         for entry in feed.entries:
-            link = getattr(entry, "link", "").strip()
-            title = getattr(entry, "title", "").strip()
+            link = self.normalize_text(getattr(entry, "link", None))
+            title = self.normalize_text(getattr(entry, "title", None))
             if not link or not title:
                 continue
 
-            description = getattr(entry, "summary", None)
+            description = self.normalize_text(getattr(entry, "summary", None))
+            posted_date = self.normalize_text(getattr(entry, "published", None))
             jobs.append(
-                ScrapedJob(
+                self.create_job(
                     title=title,
                     company=self._target.company,
-                    url=link,
+                    apply_link=link,
                     source=self.source_name,
+                    location="Remote",
                     description=description,
+                    posted_date=posted_date,
                 )
             )
 

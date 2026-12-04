@@ -106,8 +106,6 @@ class BaseScraper(ABC):
                     delay,
                 )
                 await self._sleep(delay)
-            else:
-                await self._sleep(self.rate_limit_delay)
 
     async def fetch_json(
         self,
@@ -149,6 +147,8 @@ class BaseScraper(ABC):
         description: str | None = None,
         experience: str | None = None,
         salary: str | None = None,
+        education: str | None = None,
+        skills: list[str] | None = None,
         posted_date: str | None = None,
     ) -> Job:
         """Build a canonical Job model from raw values."""
@@ -158,7 +158,9 @@ class BaseScraper(ABC):
             location=location or "",
             experience=experience,
             salary=salary,
+            education=education,
             description=description,
+            skills=skills,
             apply_link=apply_link,
             source=source or self.source_name,
             posted_date=posted_date,
